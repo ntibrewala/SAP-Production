@@ -701,6 +701,7 @@ export default function BOM({ user }) {
   // --- Open Modal for Editing an Existing BOM ---
   const openEditBomModal = (g, e) => {
     if (e) e.stopPropagation();
+    if (g.is_active === 0) return;
     setEditMode(true);
     setModalError(null);
     const defaultWh = g.warehouse || warehouses[0]?.code || "01";
@@ -1242,6 +1243,7 @@ export default function BOM({ user }) {
               const isSelected = !!expandedAccordions[g.id];
               const bomData = getBOMCostAndItems(g.id);
               const isSfg = g.is_intermediate === 1;
+              const isInactive = g.is_active === 0;
 
               return (
                 <div
@@ -1306,6 +1308,16 @@ export default function BOM({ user }) {
                         </span>
                       )}
 
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-0.5 rounded-[3px] border ${
+                          isInactive
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        }`}
+                      >
+                        {isInactive ? "Inactive" : "Active"}
+                      </span>
+
                       {isSfg && (
                         <span className="text-[10px] font-bold uppercase tracking-[0.08em] bg-[#006D77]/10 text-[#006D77] px-2.5 py-0.5 rounded-[3px] border border-[#006D77]/25">
                           {g.phantom === "Y" ? "Phantom Sub-Assembly" : "Sub-Assembly"}
@@ -1346,12 +1358,22 @@ export default function BOM({ user }) {
                         </div>
                       </div>
 
-                      <button
-                        onClick={(e) => openEditBomModal(g, e)}
-                        className="rp-btn rp-btn-outline py-1.5 px-3 text-[10.5px]"
-                      >
-                        Edit BOM
-                      </button>
+                      {isInactive ? (
+                        <span
+                          onClick={(e) => e.stopPropagation()}
+                          title="This item is Inactive in SAP Item Master (OITM) and its BOM cannot be modified"
+                          className="text-[10.5px] font-bold uppercase tracking-[0.07em] px-3 py-1.5 rounded-[4px] bg-red-50 text-red-700 border border-red-200 cursor-not-allowed select-none"
+                        >
+                          Inactive · Locked
+                        </span>
+                      ) : (
+                        <button
+                          onClick={(e) => openEditBomModal(g, e)}
+                          className="rp-btn rp-btn-outline py-1.5 px-3 text-[10.5px]"
+                        >
+                          Edit BOM
+                        </button>
+                      )}
                     </div>
                   </div>
 

@@ -302,7 +302,9 @@ router.get("/available-items", async (req, res) => {
         END AS "is_intermediate"
       FROM "OITM" T0
       LEFT JOIN "OITT" B ON T0."ItemCode" = B."Code"
-      WHERE T0."ItmsGrpCod" IN (102, 107) OR T0."ItemCode" LIKE 'FG%' OR T0."ItemCode" LIKE 'SFG%'
+      WHERE (T0."ItmsGrpCod" IN (102, 107) OR T0."ItemCode" LIKE 'FG%' OR T0."ItemCode" LIKE 'SFG%')
+        AND COALESCE(T0."frozenFor", 'N') <> 'Y'
+        AND COALESCE(T0."validFor", 'Y') <> 'N'
       ORDER BY "is_intermediate" ASC, T0."ItemCode" ASC
     `;
     const [rows] = await db.execute(query);
@@ -384,6 +386,10 @@ router.get("/goods", async (req, res) => {
         CAST(COALESCE(P."OnHand", 0) AS DOUBLE) AS "on_hand",
         CAST(COALESCE(P."PrdStdCst", 0) AS DOUBLE) AS "prod_std_cost",
         CAST(COALESCE(P."LastPurPrc", 0) AS DOUBLE) AS "last_purchase_cost",
+        CASE 
+          WHEN P."frozenFor" = 'Y' OR P."validFor" = 'N' THEN 0 
+          ELSE 1 
+        END AS "is_active",
         CASE 
           WHEN P."Phantom" = 'Y' OR T0."Code" LIKE 'SFG%' OR P."ItmsGrpCod" = 107 THEN 1 
           ELSE 0 
@@ -474,15 +480,21 @@ router.post("/bom", async (req, res) => {
 
     const cleanCode = String(treeCode).trim();
 
-    // 1. Verify Parent Item exists in OITM and is strictly FG (102) or SFG (107)
+    // 1. Verify Parent Item exists in OITM, is Active, and is strictly FG (102) or SFG (107)
     const [parentRows] = await db.execute(
-      `SELECT "ItemCode", "ItmsGrpCod" FROM "OITM" WHERE "ItemCode" = ?`,
+      `SELECT "ItemCode", "ItmsGrpCod", "validFor", "frozenFor" FROM "OITM" WHERE "ItemCode" = ?`,
       [cleanCode]
     );
 
     if (!parentRows || parentRows.length === 0) {
       return res.status(400).json({
         error: "Item " + cleanCode + " does not exist in SAP Item Master (OITM). Please create the Item Master in SAP first."
+      });
+    }
+
+    if (parentRows[0].frozenFor === "Y" || parentRows[0].validFor === "N") {
+      return res.status(400).json({
+        error: "Item " + cleanCode + " is Inactive in SAP Item Master (OITM). BOM cannot be created or modified for inactive items."
       });
     }
 
@@ -573,6 +585,22 @@ router.put("/bom/:treeCode", async (req, res) => {
   try {
     const { treeCode } = req.params;
     const { quantity, warehouse = "01", lines } = req.body;
+    const cleanTreeCode = String(treeCode || "").trim();
+
+    const [parentRows] = await db.execute(
+      `SELECT "ItemCode", "validFor", "frozenFor" FROM "OITM" WHERE "ItemCode" = ?`,
+      [cleanTreeCode]
+    );
+    if (!parentRows || parentRows.length === 0) {
+      return res.status(400).json({
+        error: "Item " + cleanTreeCode + " does not exist in SAP Item Master (OITM)."
+      });
+    }
+    if (parentRows[0].frozenFor === "Y" || parentRows[0].validFor === "N") {
+      return res.status(400).json({
+        error: "Item " + cleanTreeCode + " is Inactive in SAP Item Master (OITM). BOM cannot be modified for inactive items."
+      });
+    }
 
     if (Array.isArray(lines)) {
       for (const l of lines) {

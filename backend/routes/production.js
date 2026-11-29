@@ -790,6 +790,22 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "Planned Quantity must be greater than 0." });
     }
 
+    // Verify Product exists and is Active in OITM
+    const [itemCheck] = await db.execute(
+      `SELECT "ItemCode", "validFor", "frozenFor" FROM "OITM" WHERE "ItemCode" = ?`,
+      [cleanCode]
+    );
+    if (!itemCheck || itemCheck.length === 0) {
+      return res.status(400).json({
+        error: `Item ${cleanCode} does not exist in SAP Item Master (OITM).`
+      });
+    }
+    if (itemCheck[0].frozenFor === "Y" || itemCheck[0].validFor === "N") {
+      return res.status(400).json({
+        error: `Item ${cleanCode} is Inactive in SAP Item Master (OITM). Production Order cannot be created for inactive products.`
+      });
+    }
+
     // Verify Product has a BOM in OITT
     const [bomCheck] = await db.execute(
       `SELECT "Code", "Name" FROM "OITT" WHERE "Code" = ?`,

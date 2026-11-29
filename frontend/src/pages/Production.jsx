@@ -428,8 +428,13 @@ export default function Production() {
 
   // --- Open Plan New Production Order Modal ---
   const openPlanModal = (defaultItemCode = "") => {
-    const initialCode = defaultItemCode || (goods.length > 0 ? goods[0].code : "");
-    const foundGood = goods.find(g => g.code === initialCode);
+    const activeGoods = goods.filter(g => g.is_active !== 0);
+    const validDefault =
+      defaultItemCode && activeGoods.some(g => g.code === defaultItemCode)
+        ? defaultItemCode
+        : "";
+    const initialCode = validDefault || (activeGoods.length > 0 ? activeGoods[0].code : "");
+    const foundGood = activeGoods.find(g => g.code === initialCode);
     setPlanItemCode(initialCode);
     setPlanQty("100");
     setPlanWarehouse(foundGood?.warehouse || "01");
@@ -505,6 +510,11 @@ export default function Production() {
     const numQty = parseFloat(planQty);
     if (!planItemCode) {
       setPlanError("Please select a Finished Good or Semi-Finished Good.");
+      return;
+    }
+    const selectedGood = goods.find(g => g.code === planItemCode);
+    if (selectedGood && selectedGood.is_active === 0) {
+      setPlanError("Cannot create a Production Order for an inactive product.");
       return;
     }
     if (isNaN(numQty) || numQty <= 0) {
@@ -2178,7 +2188,7 @@ export default function Production() {
                     <option value="">-- Choose Product --</option>
                     <optgroup label="Finished Goods (FG)">
                       {goods
-                        .filter(g => g.is_intermediate === 0)
+                        .filter(g => g.is_intermediate === 0 && g.is_active !== 0)
                         .map(g => (
                           <option key={g.code} value={g.code}>
                             {g.code} — {g.name} (Stock: {formatQty(g.on_hand || 0)} Kg)
@@ -2187,7 +2197,7 @@ export default function Production() {
                     </optgroup>
                     <optgroup label="Semi-Finished Goods / Sub-Assemblies (SFG)">
                       {goods
-                        .filter(g => g.is_intermediate === 1)
+                        .filter(g => g.is_intermediate === 1 && g.is_active !== 0)
                         .map(g => (
                           <option key={g.code} value={g.code}>
                             {g.code} — {g.name} (Stock: {formatQty(g.on_hand || 0)} Kg)
