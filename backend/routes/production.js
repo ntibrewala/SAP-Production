@@ -819,12 +819,16 @@ router.post("/", async (req, res) => {
 
     const today = new Date().toISOString().split("T")[0];
     const parsedDue = parseFlexibleDateToIso(dueDate) || today;
-    const parsedPost = parseFlexibleDateToIso(postingDate) || today;
+    const rawPost = parseFlexibleDateToIso(postingDate) || today;
+    // SAP B1 requires DueDate >= StartDate and DueDate >= PostingDate [OWOR.DueDate].
+    // When creating a backdated Production Order (parsedDue < rawPost), clamp PostingDate & StartDate to parsedDue.
+    const effectivePost = rawPost > parsedDue ? parsedDue : rawPost;
     const createPayload = {
       ItemNo: cleanCode,
       PlannedQuantity: qty,
       ProductionOrderType: "bopotStandard",
-      PostingDate: parsedPost,
+      PostingDate: effectivePost,
+      StartDate: effectivePost,
       DueDate: parsedDue,
       Warehouse: warehouse || "01"
     };
@@ -950,10 +954,18 @@ router.put("/:docEntry/due-date", async (req, res) => {
       });
     } catch (patchErr) {
       // If new DueDate is earlier than existing StartDate/PostingDate in SAP, update StartDate/PostingDate along with DueDate
-      await serviceLayer.patch(`/ProductionOrders(${docEntry})`, {
-        StartDate: isoDueDate,
-        DueDate: isoDueDate
-      });
+      try {
+        await serviceLayer.patch(`/ProductionOrders(${docEntry})`, {
+          PostingDate: isoDueDate,
+          StartDate: isoDueDate,
+          DueDate: isoDueDate
+        });
+      } catch (_innerErr) {
+        await serviceLayer.patch(`/ProductionOrders(${docEntry})`, {
+          StartDate: isoDueDate,
+          DueDate: isoDueDate
+        });
+      }
     }
 
     const updated = await serviceLayer.get(`/ProductionOrders(${docEntry})`);
